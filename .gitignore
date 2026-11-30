@@ -1,0 +1,27 @@
+/.build/
+/dist/
+.DS_Store
+*.xcuserstate
+.swiftpm/
+xcuserdata/
+
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+*.p12
+*.pfx
+*.pem
+*.key
+*.mobileprovision
+*.provisionprofile
+
+# Local design, verification, delivery and repository setup records
+*.log
+/docs/local/
+/docs/verification/
+/docs/DELIVERY.md
+/docs/LOGIN-INVESTIGATION.md
+/docs/GITHUB.md
+/design/
+/legacy/
