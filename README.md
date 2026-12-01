@@ -92,7 +92,7 @@ cp -R dist/DouTube.app /Applications/
 
 - `Sources/Frame/`：原生界面、WebKit 容器与网页适配资源（`Web/`、`Brand/`）。
 - `Sources/FrameCore/`：页面路由、公开链接校验与偏好模型。
-- `Resources/`：应用元数据与图标生成脚本。
+- `Resources/`：应用元数据（`Info.plist`）与应用图标（`DouTubeIcon.icns`）。
 - `Tests/`：核心策略、设置持久化与网页适配自动化检查。
 - `Prototypes/`：独立的标题栏布局与 WebKit 基线对照原型。
 - `.github/workflows/`：macOS 自动测试与 Release 打包工作流。
@@ -100,6 +100,6 @@ cp -R dist/DouTube.app /Applications/
 ## 声明与第三方素材
 
 - 本项目为非官方客户端，与 YouTube、Google 无任何隶属关系；YouTube、Google 及其标识属于各自权利人。
-- 应用图标与侧栏图标使用来自 YouTube Brand Resources 的官方 PNG 原文件（溯源与 SHA-256 见 [Sources/Frame/Brand/README.md](Sources/Frame/Brand/README.md)），本项目未对第三方标识主张权利或授予额外许可。
+- 应用图标与侧栏图标为 DouTube 原创设计，不再包含第三方 YouTube 商标素材。
 - README 截图中的公开演示视频（含 Apple Developer WWDC 内容）及画面素材归相应权利人所有。
-- 本项目暂未添加开源许可证（`LICENSE`），亦不对第三方素材作统一再许可。
+- 本项目暂未添加开源许可证（`LICENSE`）。

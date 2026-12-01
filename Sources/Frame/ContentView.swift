@@ -102,8 +102,8 @@ struct ContentView: View {
     }
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 0) {
-            YouTubeBrandImage(iconOnly: true).frame(width: 40, height: 28)
-                .padding(.horizontal, 16).padding(.top, 18).padding(.bottom, 18)
+            DouTubeBrandImage().frame(width: 34, height: 34)
+                .padding(.horizontal, 20).padding(.top, 16).padding(.bottom, 16)
             Text("浏览").font(.system(size: 10, weight: .semibold)).foregroundStyle(palette.muted).padding(.horizontal, 24).padding(.bottom, 6)
             navigationRow(.home, label: "发现", icon: "square.grid.2x2")
             navigationRow(.subscriptions, label: "订阅", icon: "rectangle.stack")

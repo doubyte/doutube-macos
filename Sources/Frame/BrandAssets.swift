@@ -1,23 +1,21 @@
 import AppKit
 import SwiftUI
 
-/// Official digital artwork, shared by the application icon and native branding.
+/// Original DouTube application artwork for native UI chrome.
 enum BrandAssets {
     #if SWIFT_PACKAGE
     private static let resources = Bundle.module
     #else
     private static let resources = Bundle.main
     #endif
-    static let icon = bundledImage("YouTubeIcon")
-    static let darkLogo = bundledImage("YouTubeLogoDark")
-    static let lightLogo = bundledImage("YouTubeLogoLight")
+    static let icon = bundledImage("DouTubeIcon")
 
     private static func bundledImage(_ name: String) -> NSImage? {
         resources.url(forResource: name, withExtension: "png", subdirectory: "Brand")
             .flatMap { try? image(at: $0) }
     }
 
-    /// Remove only transparent export padding; preserve the artwork's colors and proportions.
+    /// Remove transparent outer padding while preserving the artwork's colors and proportions.
     static func image(at url: URL) throws -> NSImage {
         guard let source = NSBitmapImageRep(data: try Data(contentsOf: url))?.cgImage,
               let context = CGContext(data: nil, width: source.width, height: source.height,
@@ -41,14 +39,12 @@ enum BrandAssets {
     }
 }
 
-struct YouTubeBrandImage: View {
-    var iconOnly = false
-    @Environment(\.colorScheme) private var scheme
+struct DouTubeBrandImage: View {
     var body: some View {
-        if let image = iconOnly ? BrandAssets.icon : (scheme == .dark ? BrandAssets.darkLogo : BrandAssets.lightLogo) {
-            Image(nsImage: image).resizable().interpolation(.high).scaledToFit().accessibilityLabel("YouTube")
+        if let image = BrandAssets.icon {
+            Image(nsImage: image).resizable().interpolation(.high).scaledToFit().accessibilityLabel("DouTube")
         } else {
-            Text("YouTube")
+            Text("DouTube").font(.headline)
         }
     }
 }

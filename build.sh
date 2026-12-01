@@ -21,12 +21,9 @@ stage_app="$stage_root/DouTube.app"
 mkdir -p "$stage_app/Contents/MacOS" "$stage_app/Contents/Resources"
 cp "$build_dir/DouTube" "$stage_app/Contents/MacOS/DouTube"
 cp "$project_dir/Resources/Info.plist" "$stage_app/Contents/Info.plist"
+cp "$project_dir/Resources/DouTubeIcon.icns" "$stage_app/Contents/Resources/DouTubeIcon.icns"
 cp -R "$project_dir/Sources/Frame/Web" "$stage_app/Contents/Resources/Web"
 cp -R "$project_dir/Sources/Frame/Brand" "$stage_app/Contents/Resources/Brand"
-xcrun swiftc -parse-as-library -module-cache-path "$build_dir/ModuleCache" \
-    "$project_dir/Sources/Frame/BrandAssets.swift" "$project_dir/Resources/GenerateIcon.swift" -o "$build_dir/GenerateIcon"
-"$build_dir/GenerateIcon" "$build_dir/DouTubeIcon.iconset" "$stage_app/Contents/Resources/DouTubeIcon.icns" \
-    "$project_dir/Sources/Frame/Brand/YouTubeIcon.png"
 /usr/bin/codesign --force --sign - --timestamp=none "$stage_app"
 /usr/bin/codesign --verify --strict "$stage_app"
 # Replace only after a complete signed bundle is ready, preventing stale 0.1 player resources.

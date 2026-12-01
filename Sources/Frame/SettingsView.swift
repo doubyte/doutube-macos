@@ -36,7 +36,7 @@ struct SettingsView: View {
                 Link("管理 Google 第三方连接", destination: URL(string: "https://myaccount.google.com/connections")!)
                 Text("旧版 API 凭据不再使用，也未自动删除；需要撤销旧授权时可在 Google 第三方连接中处理。").font(.caption).foregroundStyle(.secondary)
             }
-            Section("DouTube 0.5") {
+            Section("DouTube 0.5.1") {
                 Button("在浏览器打开当前公开页面") { model.website.openCurrentInBrowser() }
                 Text("SwiftUI 原生外壳 · YouTube 网页深度适配。没有独立本地收藏或进度库。").font(.caption).foregroundStyle(.secondary)
             }
