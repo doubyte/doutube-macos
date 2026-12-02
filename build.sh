@@ -28,7 +28,8 @@ if xcrun --find actool >/dev/null 2>&1 && [[ -d "$project_dir/Resources/Assets.x
     xcrun actool "$project_dir/Resources/Assets.xcassets" \
         --compile "$stage_app/Contents/Resources" \
         --platform macosx --minimum-deployment-target 14.0 \
-        --app-icon AppIcon --output-partial-info-plist "$build_dir/assetcatalog_generated_info.plist" >/dev/null
+        --app-icon AppIcon --include-all-app-icons \
+        --output-partial-info-plist "$build_dir/assetcatalog_generated_info.plist"
     /usr/libexec/PlistBuddy -c "Add :CFBundleIconName string AppIcon" "$stage_app/Contents/Info.plist" 2>/dev/null || \
         /usr/libexec/PlistBuddy -c "Set :CFBundleIconName AppIcon" "$stage_app/Contents/Info.plist"
 fi
