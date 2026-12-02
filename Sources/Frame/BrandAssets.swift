@@ -1,28 +1,18 @@
 import AppKit
 import SwiftUI
 
-/// Original DouTube application artwork for native UI chrome and Light/Dark Dock icons.
+/// Original DouTube application artwork for native UI chrome.
 enum BrandAssets {
     #if SWIFT_PACKAGE
     private static let resources = Bundle.module
     #else
     private static let resources = Bundle.main
     #endif
-    static let sidebarRibbon = bundledImage("DouTubeRibbon", trimmed: true)
-    static let lightAppIcon = bundledImage("DouTubeIconLight", trimmed: false)
-    static let darkAppIcon = bundledImage("DouTubeIconDark", trimmed: false)
+    static let sidebarRibbon = bundledImage("DouTubeRibbon")
 
-    @MainActor
-    static func applyDockIcon(dark: Bool) {
-        if let icon = dark ? darkAppIcon : lightAppIcon {
-            NSApp?.applicationIconImage = icon
-        }
-    }
-
-    private static func bundledImage(_ name: String, trimmed: Bool) -> NSImage? {
-        guard let url = resources.url(forResource: name, withExtension: "png", subdirectory: "Brand") else { return nil }
-        if trimmed { return try? image(at: url) }
-        return NSImage(contentsOf: url)
+    private static func bundledImage(_ name: String) -> NSImage? {
+        resources.url(forResource: name, withExtension: "png", subdirectory: "Brand")
+            .flatMap { try? image(at: $0) }
     }
 
     /// Remove transparent outer padding while preserving the artwork's colors and proportions.

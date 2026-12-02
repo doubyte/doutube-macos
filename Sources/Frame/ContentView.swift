@@ -97,10 +97,7 @@ struct ContentView: View {
         .task { model.start() }
         .background(WindowStyling(dark: scheme == .dark, sidebarVisible: sidebarVisible,
             toggleSidebar: { sidebarVisible.toggle() }, sidebarWidthChanged: { sidebarWidth = $0 }))
-        .onChange(of: scheme, initial: true) { _, value in
-            website.updateCanvas(dark: value == .dark)
-            BrandAssets.applyDockIcon(dark: value == .dark)
-        }
+        .onChange(of: scheme, initial: true) { _, value in website.updateCanvas(dark: value == .dark) }
         .background { Button("") { searchFocused = true }.keyboardShortcut("f", modifiers: .command).hidden() }
     }
     private var sidebar: some View {

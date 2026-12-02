@@ -21,17 +21,31 @@ stage_app="$stage_root/DouTube.app"
 mkdir -p "$stage_app/Contents/MacOS" "$stage_app/Contents/Resources"
 cp "$build_dir/DouTube" "$stage_app/Contents/MacOS/DouTube"
 cp "$project_dir/Resources/Info.plist" "$stage_app/Contents/Info.plist"
-cp "$project_dir/Resources/DouTubeIcon.icns" "$stage_app/Contents/Resources/DouTubeIcon.icns"
+
+# Stamp unique build metadata to distinguish builds within the same marketing version.
+short_version="$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$stage_app/Contents/Info.plist")"
+base_build="$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$stage_app/Contents/Info.plist")"
+build_seq="${DOUTUBE_BUILD_NUMBER:-${GITHUB_RUN_NUMBER:-$(date +%y%m%d%H%M)}}"
+git_sha="$(git -C "$project_dir" rev-parse --short=7 HEAD 2>/dev/null || echo local)"
+full_build="${base_build}.${build_seq}"
+/usr/libexec/PlistBuddy -c "Set :CFBundleVersion $full_build" "$stage_app/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Add :DouTubeBuildCommit string $git_sha" "$stage_app/Contents/Info.plist" 2>/dev/null || \
+    /usr/libexec/PlistBuddy -c "Set :DouTubeBuildCommit $git_sha" "$stage_app/Contents/Info.plist"
+
 cp -R "$project_dir/Sources/Frame/Web" "$stage_app/Contents/Resources/Web"
 cp -R "$project_dir/Sources/Frame/Brand" "$stage_app/Contents/Resources/Brand"
-if xcrun --find actool >/dev/null 2>&1 && [[ -d "$project_dir/Resources/Assets.xcassets" ]]; then
-    xcrun actool "$project_dir/Resources/Assets.xcassets" \
+if xcrun --find actool >/dev/null 2>&1 && [[ -d "$project_dir/Resources/AppIcon.icon" ]]; then
+    xcrun actool "$project_dir/Resources/AppIcon.icon" \
         --compile "$stage_app/Contents/Resources" \
         --platform macosx --minimum-deployment-target 14.0 \
-        --app-icon AppIcon --include-all-app-icons \
-        --output-partial-info-plist "$build_dir/assetcatalog_generated_info.plist"
+        --target-device mac --app-icon AppIcon \
+        --output-partial-info-plist "$build_dir/assetcatalog_generated_info.plist" \
+        --output-format human-readable-text
+    /usr/libexec/PlistBuddy -c "Set :CFBundleIconFile AppIcon" "$stage_app/Contents/Info.plist"
     /usr/libexec/PlistBuddy -c "Add :CFBundleIconName string AppIcon" "$stage_app/Contents/Info.plist" 2>/dev/null || \
         /usr/libexec/PlistBuddy -c "Set :CFBundleIconName AppIcon" "$stage_app/Contents/Info.plist"
+else
+    cp "$project_dir/Resources/DouTubeIcon.icns" "$stage_app/Contents/Resources/DouTubeIcon.icns"
 fi
 /usr/bin/codesign --force --sign - --timestamp=none "$stage_app"
 /usr/bin/codesign --verify --strict "$stage_app"
@@ -45,4 +59,4 @@ done
 mv "$stage_app" "$app_dir"
 /usr/bin/ditto -c -k --sequesterRsrc --keepParent "$app_dir" "$output_dir/DouTube.zip"
 (cd "$output_dir" && shasum -a 256 DouTube.zip > SHA256SUMS)
-printf '\nApp: %s\nArchive: %s\n' "$app_dir" "$output_dir/DouTube.zip"
+printf '\nVersion: %s (build %s · %s)\nApp: %s\nArchive: %s\n' "$short_version" "$full_build" "$git_sha" "$app_dir" "$output_dir/DouTube.zip"

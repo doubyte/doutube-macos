@@ -36,10 +36,19 @@ struct SettingsView: View {
                 Link("管理 Google 第三方连接", destination: URL(string: "https://myaccount.google.com/connections")!)
                 Text("旧版 API 凭据不再使用，也未自动删除；需要撤销旧授权时可在 Google 第三方连接中处理。").font(.caption).foregroundStyle(.secondary)
             }
-            Section("DouTube 0.5.1") {
+            Section(Self.versionTitle) {
                 Button("在浏览器打开当前公开页面") { model.website.openCurrentInBrowser() }
                 Text("SwiftUI 原生外壳 · YouTube 网页深度适配。没有独立本地收藏或进度库。").font(.caption).foregroundStyle(.secondary)
             }
         }.formStyle(.grouped).padding(8).frame(width: 600, height: 570)
+    }
+    private static var versionTitle: String {
+        let info = Bundle.main.infoDictionary ?? [:]
+        let short = info["CFBundleShortVersionString"] as? String ?? "0.5.1"
+        let build = info["CFBundleVersion"] as? String ?? "dev"
+        if let commit = info["DouTubeBuildCommit"] as? String, !commit.isEmpty {
+            return "DouTube \(short) (build \(build) · \(commit))"
+        }
+        return "DouTube \(short) (build \(build))"
     }
 }
