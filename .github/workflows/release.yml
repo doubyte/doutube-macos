@@ -6,10 +6,14 @@ on:
       - 'v*'
   workflow_dispatch:
     inputs:
+      publish_release:
+        description: 'Publish a public GitHub Release (uncheck for build-only artifact)'
+        type: boolean
+        default: false
       tag:
-        description: 'Release tag (e.g. v0.5.0)'
-        required: true
-        default: 'v0.5.0'
+        description: 'Release tag (e.g. v0.5.2, only used when publishing a Release)'
+        required: false
+        default: ''
 
 permissions:
   contents: write
@@ -30,13 +34,28 @@ jobs:
       - name: Verify build artifacts
         run: |
           ls -lh dist/DouTube.zip dist/SHA256SUMS
+          ls -lh dist/DouTube.app/Contents/Resources/Assets.car
           (cd dist && shasum -a 256 -c SHA256SUMS)
 
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: DouTube-macos
+          path: |
+            dist/DouTube.zip
+            dist/SHA256SUMS
+          retention-days: 7
+
       - name: Create or update GitHub Release
+        if: github.event_name == 'push' || inputs.publish_release == true
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}"
+          if [[ -z "$TAG" ]]; then
+            echo "Error: tag is required when publish_release is true" >&2
+            exit 1
+          fi
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" dist/DouTube.zip dist/SHA256SUMS --clobber
           else

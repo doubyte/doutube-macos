@@ -24,6 +24,14 @@ cp "$project_dir/Resources/Info.plist" "$stage_app/Contents/Info.plist"
 cp "$project_dir/Resources/DouTubeIcon.icns" "$stage_app/Contents/Resources/DouTubeIcon.icns"
 cp -R "$project_dir/Sources/Frame/Web" "$stage_app/Contents/Resources/Web"
 cp -R "$project_dir/Sources/Frame/Brand" "$stage_app/Contents/Resources/Brand"
+if xcrun --find actool >/dev/null 2>&1 && [[ -d "$project_dir/Resources/Assets.xcassets" ]]; then
+    xcrun actool "$project_dir/Resources/Assets.xcassets" \
+        --compile "$stage_app/Contents/Resources" \
+        --platform macosx --minimum-deployment-target 14.0 \
+        --app-icon AppIcon --output-partial-info-plist "$build_dir/assetcatalog_generated_info.plist" >/dev/null
+    /usr/libexec/PlistBuddy -c "Add :CFBundleIconName string AppIcon" "$stage_app/Contents/Info.plist" 2>/dev/null || \
+        /usr/libexec/PlistBuddy -c "Set :CFBundleIconName AppIcon" "$stage_app/Contents/Info.plist"
+fi
 /usr/bin/codesign --force --sign - --timestamp=none "$stage_app"
 /usr/bin/codesign --verify --strict "$stage_app"
 # Replace only after a complete signed bundle is ready, preventing stale 0.1 player resources.

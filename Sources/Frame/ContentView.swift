@@ -97,13 +97,16 @@ struct ContentView: View {
         .task { model.start() }
         .background(WindowStyling(dark: scheme == .dark, sidebarVisible: sidebarVisible,
             toggleSidebar: { sidebarVisible.toggle() }, sidebarWidthChanged: { sidebarWidth = $0 }))
-        .onChange(of: scheme, initial: true) { _, value in website.updateCanvas(dark: value == .dark) }
+        .onChange(of: scheme, initial: true) { _, value in
+            website.updateCanvas(dark: value == .dark)
+            BrandAssets.applyDockIcon(dark: value == .dark)
+        }
         .background { Button("") { searchFocused = true }.keyboardShortcut("f", modifiers: .command).hidden() }
     }
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 0) {
-            DouTubeBrandImage().frame(width: 34, height: 34)
-                .padding(.horizontal, 20).padding(.top, 16).padding(.bottom, 16)
+            DouTubeBrandImage().frame(width: 32, height: 32)
+                .padding(.leading, 22).padding(.top, 16).padding(.bottom, 18)
             Text("浏览").font(.system(size: 10, weight: .semibold)).foregroundStyle(palette.muted).padding(.horizontal, 24).padding(.bottom, 6)
             navigationRow(.home, label: "发现", icon: "square.grid.2x2")
             navigationRow(.subscriptions, label: "订阅", icon: "rectangle.stack")
