@@ -39,6 +39,13 @@ final class WebsiteController: NSObject, ObservableObject, WKUIDelegate {
     private var pendingNavigation: URL?
     private var navigationDeadline: Task<Void, Never>?
     private var requestedURL: URL?
+    private var sponsorBlockTask: Task<Void, Never>?
+    private var lastSponsorBlockVideoID: String?
+    private var cachedSponsorSegments: (videoID: String, segments: [SponsorSegment])?
+    private var hardSubTracker = HardSubtitleTracker()
+    private var hardSubTask: Task<Void, Never>?
+    private var hardSubBusy = false
+    private var hardSubLastPoll = Date.distantPast
 
     init(preferences: ShellPreferences, defaults: UserDefaults = .standard, testReport: URL? = nil) {
         self.preferences = preferences; self.defaults = defaults; reportURL = testReport; isTestProfile = testReport != nil
@@ -95,6 +102,8 @@ final class WebsiteController: NSObject, ObservableObject, WKUIDelegate {
         poller?.cancel()
         timeout?.cancel()
         navigationDeadline?.cancel()
+        sponsorBlockTask?.cancel()
+        hardSubTask?.cancel()
         if let activeObserver { NotificationCenter.default.removeObserver(activeObserver) }
     }
     private var isWindowOccluded: Bool {
@@ -146,15 +155,25 @@ final class WebsiteController: NSObject, ObservableObject, WKUIDelegate {
     }
     func apply(_ preferences: ShellPreferences) {
         let wasEnhanced = self.preferences.enhancedLayout
+        let sponsorChanged = self.preferences.sponsorBlock != preferences.sponsorBlock
+        let hardSubLangChanged = self.preferences.hardSubLanguage != preferences.hardSubLanguage
         self.preferences = preferences
+        if !preferences.autoDisableCcOnHardSub || hardSubLangChanged {
+            hardSubTask?.cancel()
+            hardSubTracker.reset()
+        }
         guard let url = webView.url, WebsitePolicy.canCustomize(url), !webView.isLoading else { return }
         if wasEnhanced && !preferences.enhancedLayout {
             adapterInstalled = false; adapterGeneration += 1; focusMode = false; statisticsVisible = false
             unhealthyStreak = 0; layoutDegraded = false; notice = nil
+            sponsorBlockTask?.cancel(); hardSubTask?.cancel(); hardSubTracker.reset()
             webView.reload() // A normal document load removes all runtime page customization.
         } else if preferences.enhancedLayout {
             if adapterInstalled {
                 webView.evaluateJavaScript(Self.onYouTube("window.__frameShell?.setPreferences(" + preferences.json + ");"), completionHandler: nil)
+                if sponsorChanged && preferences.sponsorBlock, let videoID = currentVideoID {
+                    refreshSponsorBlock(for: videoID, force: true)
+                }
             } else { installAdapterIfNeeded() }
         }
     }
@@ -176,6 +195,122 @@ final class WebsiteController: NSObject, ObservableObject, WKUIDelegate {
                 } else {
                     if case .success(let ready) = result { self.presentationReady = ready as? Bool == true }
                     self.report["runtimeAdapterInstalled"] = true; self.writeReport()
+                    if let videoID = self.currentVideoID {
+                        self.pushCachedOrFetchSponsorBlock(for: videoID)
+                    }
+                }
+            }
+        }
+    }
+    private var currentVideoID: String? {
+        currentURL.flatMap { YouTubeLink.videoID(from: $0.absoluteString) }
+    }
+    private func pushCachedOrFetchSponsorBlock(for videoID: String) {
+        guard preferences.enhancedLayout, preferences.sponsorBlock, !isTestProfile else { return }
+        if let cached = cachedSponsorSegments, cached.videoID == videoID {
+            pushSponsorSegments(videoID: videoID, segments: cached.segments)
+        } else {
+            refreshSponsorBlock(for: videoID, force: false)
+        }
+    }
+    private func refreshSponsorBlock(for videoID: String, force: Bool) {
+        guard preferences.enhancedLayout, preferences.sponsorBlock, !isTestProfile else { return }
+        if !force && lastSponsorBlockVideoID == videoID { return }
+        lastSponsorBlockVideoID = videoID
+        sponsorBlockTask?.cancel()
+        sponsorBlockTask = Task { [weak self] in
+            let segments = await SponsorBlockClient.fetchSegments(for: videoID)
+            guard !Task.isCancelled, let self, self.currentVideoID == videoID else { return }
+            self.cachedSponsorSegments = (videoID, segments)
+            self.pushSponsorSegments(videoID: videoID, segments: segments)
+        }
+    }
+    private func pushSponsorSegments(videoID: String, segments: [SponsorSegment]) {
+        guard preferences.enhancedLayout, adapterInstalled, currentVideoID == videoID else { return }
+        let script = Self.onYouTube("window.__frameShell?.setSponsorSegments(\(Self.jsonString(videoID)), \(SponsorBlockCodec.json(segments)));")
+        webView.evaluateJavaScript(script, completionHandler: nil)
+    }
+    private func pollHardSubtitleFrameIfNeeded() {
+        guard preferences.enhancedLayout, preferences.autoDisableCcOnHardSub, adapterInstalled,
+              isVideo, !hardSubBusy, !isTestProfile, !webView.isLoading,
+              let videoID = currentVideoID,
+              Date().timeIntervalSince(hardSubLastPoll) >= 2.4 else { return }
+        hardSubLastPoll = Date()
+        hardSubBusy = true
+        let generation = adapterGeneration
+        webView.evaluateJavaScript(Self.onYouTube("return window.__frameShell?.sampleHardSubtitleFrame?.() ?? null;")) { [weak self] value, _ in
+            Task { @MainActor in
+                guard let self else { return }
+                guard generation == self.adapterGeneration,
+                      self.currentVideoID == videoID,
+                      let payload = value as? [String: Any],
+                      let sampledID = payload["videoId"] as? String, sampledID == videoID else {
+                    self.hardSubBusy = false
+                    return
+                }
+                let language = self.preferences.hardSubLanguage
+                if let base64 = payload["image"] as? String, !base64.isEmpty {
+                    self.runHardSubOCR(videoID: videoID, generation: generation, language: language) {
+                        await HardSubtitleOCRService.recognize(base64JPEG: base64, language: language)
+                    }
+                    return
+                }
+                if let rectDict = payload["fallbackRect"] as? [String: Any],
+                   let x = (rectDict["x"] as? NSNumber)?.doubleValue,
+                   let y = (rectDict["y"] as? NSNumber)?.doubleValue,
+                   let w = (rectDict["width"] as? NSNumber)?.doubleValue,
+                   let h = (rectDict["height"] as? NSNumber)?.doubleValue,
+                   w >= 64, h >= 24 {
+                    self.captureHardSubSnapshot(videoID: videoID, generation: generation, language: language, rect: CGRect(x: x, y: y, width: w, height: h))
+                    return
+                }
+                self.hardSubBusy = false
+            }
+        }
+    }
+    private func captureHardSubSnapshot(videoID: String, generation: Int, language: String, rect: CGRect) {
+        // Temporarily hide YouTube's DOM caption overlay for ~1 frame so takeSnapshot captures only burned-in video text.
+        let hideJS = Self.onYouTube("document.querySelectorAll('.ytp-caption-window-container').forEach(e=>e.style.visibility='hidden');")
+        let showJS = Self.onYouTube("document.querySelectorAll('.ytp-caption-window-container').forEach(e=>e.style.visibility='');")
+        webView.evaluateJavaScript(hideJS) { [weak self] _, _ in
+            Task { @MainActor in
+                guard let self, generation == self.adapterGeneration, self.currentVideoID == videoID else {
+                    self?.hardSubBusy = false; return
+                }
+                let config = WKSnapshotConfiguration()
+                config.rect = rect
+                config.snapshotWidth = NSNumber(value: min(640, Int(rect.width)))
+                config.afterScreenUpdates = true
+                self.webView.takeSnapshot(with: config) { [weak self] image, _ in
+                    Task { @MainActor in
+                        guard let self else { return }
+                        _ = try? await self.webView.evaluateJavaScript(showJS)
+                        guard generation == self.adapterGeneration, self.currentVideoID == videoID,
+                              let cgImage = image?.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+                            self.hardSubBusy = false; return
+                        }
+                        self.runHardSubOCR(videoID: videoID, generation: generation, language: language) {
+                            await HardSubtitleOCRService.recognize(cgImage: cgImage, language: language)
+                        }
+                    }
+                }
+            }
+        }
+    }
+    private func runHardSubOCR(videoID: String, generation: Int, language: String, recognize: @escaping @Sendable () async -> String) {
+        hardSubTask?.cancel()
+        hardSubTask = Task { [weak self] in
+            let recognized = await recognize()
+            await MainActor.run {
+                guard let self else { return }
+                self.hardSubBusy = false
+                guard !Task.isCancelled,
+                      generation == self.adapterGeneration,
+                      self.currentVideoID == videoID,
+                      self.preferences.autoDisableCcOnHardSub else { return }
+                if self.hardSubTracker.recordSample(videoID: videoID, rawOCRText: recognized, language: language) {
+                    let script = Self.onYouTube("window.__frameShell?.onHardSubDetected(\(Self.jsonString(videoID)));")
+                    self.webView.evaluateJavaScript(script, completionHandler: nil)
                 }
             }
         }
@@ -212,6 +347,7 @@ final class WebsiteController: NSObject, ObservableObject, WKUIDelegate {
                 if self.isVideo, let quality = body["quality"] as? String, quality.count < 24 {
                     self.status = "YouTube · \(quality) · \(self.focusMode ? "专注" : (body["theater"] as? Bool == true ? "影院" : "标准"))"
                 }
+                self.pollHardSubtitleFrameIfNeeded()
             }
         }
     }
@@ -286,10 +422,19 @@ final class WebsiteController: NSObject, ObservableObject, WKUIDelegate {
             presentationReady = !preferences.enhancedLayout
         }
         wasLoading = nowLoading
+        let previousVideoID = currentVideoID
         currentURL = webView.url; title = webView.title ?? "YouTube"; loading = nowLoading
         canGoBack = webView.canGoBack; canGoForward = webView.canGoForward
-        isVideo = currentURL.flatMap { YouTubeLink.videoID(from: $0.absoluteString) } != nil
-        if !isVideo { focusMode = false; statisticsVisible = false }
+        let newVideoID = currentVideoID
+        isVideo = newVideoID != nil
+        if !isVideo {
+            focusMode = false; statisticsVisible = false
+            sponsorBlockTask?.cancel(); lastSponsorBlockVideoID = nil; cachedSponsorSegments = nil
+            hardSubTask?.cancel(); hardSubTracker.reset(); hardSubBusy = false
+        } else if let newVideoID, newVideoID != previousVideoID {
+            hardSubTask?.cancel(); hardSubTracker.reset(videoID: newVideoID); hardSubBusy = false; hardSubLastPoll = .distantPast
+            refreshSponsorBlock(for: newVideoID, force: false)
+        }
         if isAuthentication { status = "Google 官方账号页面"; presentationReady = true }
         else if !nowLoading, !adapterInstalled { status = "YouTube · 应用内会话" }
         if !nowLoading {

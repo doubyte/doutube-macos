@@ -196,4 +196,24 @@ healthWatch.nodes.set('movie_player', { querySelector(){ return null; } });
 healthWatch.document.tick();
 check(healthWatch.window.__frameShell.getState().healthy === true && healthWatch.window.__frameShell.getState().healthReason === 'ok', 'present watch host and player report healthy');
 
+// SponsorBlock skip + Backspace undo & hard-subtitle CC disable
+const sbWatch = page('https://www.youtube.com/watch?v=M7lc1UVf-VE');
+let videoListeners = new Map();
+const mockVideo = { paused: false, ended: false, currentTime: 35, duration: 120, readyState: 4, videoWidth: 1280, videoHeight: 720,
+    addEventListener(name, fn) { videoListeners.set(name, fn); } };
+let ccPressed = 'true', ccClicks = 0;
+const ccBtn = { getAttribute(k){ return k === 'aria-pressed' ? ccPressed : null; }, click(){ ccClicks++; ccPressed = ccPressed === 'true' ? 'false' : 'true'; } };
+sbWatch.document.elements = {
+    'ytd-watch-flexy': { hasAttribute(){ return false; } },
+    '#movie_player video.html5-main-video': mockVideo,
+    '#movie_player .ytp-subtitles-button': ccBtn
+};
+sbWatch.nodes.set('movie_player', { querySelector(){ return null; }, appendChild(){} });
+sbWatch.window.__frameShell.setSponsorSegments('M7lc1UVf-VE', [{ uuid: 's1', category: 'sponsor', start: 30, end: 60, label: '赞助商广告' }]);
+check(mockVideo.currentTime === 60, 'SponsorBlock skips active segment');
+sbWatch.events.get('keydown')({ key: 'Backspace', target: { tagName: 'BODY' }, preventDefault(){} });
+check(mockVideo.currentTime === 30, 'Backspace undoes last SponsorBlock skip');
+check(sbWatch.window.__frameShell.onHardSubDetected('M7lc1UVf-VE') === true && ccPressed === 'false' && ccClicks === 1, 'hard subtitle detection disables active CC once');
+check(sbWatch.window.__frameShell.onHardSubDetected('M7lc1UVf-VE') === false && ccClicks === 1, 'hard subtitle detection does not re-trigger for same video');
+
 console.log('PASS: '+checks+' checks — authentication guards, layout fallback, SPA navigation, quality selection, focus controls and miniplayer lifecycle');

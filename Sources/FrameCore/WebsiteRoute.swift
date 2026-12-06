@@ -138,8 +138,11 @@ public struct ShellPreferences: Codable, Equatable, Sendable {
     public var restoreLastPage = true
     public var density = "comfortable"
     public var cleanFeed = true
+    public var sponsorBlock = true
+    public var autoDisableCcOnHardSub = true
+    public var hardSubLanguage = "auto"
     public init() {}
-    private enum CodingKeys: String, CodingKey { case theme, enhancedLayout, theater, focusByDefault, quality, restoreLastPage, density, cleanFeed }
+    private enum CodingKeys: String, CodingKey { case theme, enhancedLayout, theater, focusByDefault, quality, restoreLastPage, density, cleanFeed, sponsorBlock, autoDisableCcOnHardSub, hardSubLanguage }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         theme = try c.decodeIfPresent(String.self, forKey: .theme) ?? "system"
@@ -150,12 +153,16 @@ public struct ShellPreferences: Codable, Equatable, Sendable {
         restoreLastPage = try c.decodeIfPresent(Bool.self, forKey: .restoreLastPage) ?? true
         density = try c.decodeIfPresent(String.self, forKey: .density) ?? "comfortable"
         cleanFeed = try c.decodeIfPresent(Bool.self, forKey: .cleanFeed) ?? true
+        sponsorBlock = try c.decodeIfPresent(Bool.self, forKey: .sponsorBlock) ?? true
+        autoDisableCcOnHardSub = try c.decodeIfPresent(Bool.self, forKey: .autoDisableCcOnHardSub) ?? true
+        hardSubLanguage = try c.decodeIfPresent(String.self, forKey: .hardSubLanguage) ?? "auto"
         validate()
     }
     public mutating func validate() {
         if !["comfortable", "compact"].contains(density) { density = "comfortable" }
         if !["system", "dark", "light"].contains(theme) { theme = "system" }
         if !["auto", "highest", "hd2160", "hd1440", "hd1080", "hd720"].contains(quality) { quality = "auto" }
+        if !["auto", "zh", "en", "ja", "ko", "all"].contains(hardSubLanguage) { hardSubLanguage = "auto" }
     }
     public var json: String { String(data: (try? JSONEncoder().encode(self)) ?? Data("{}".utf8), encoding: .utf8) ?? "{}" }
 }

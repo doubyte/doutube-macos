@@ -22,15 +22,40 @@ mkdir -p "$stage_app/Contents/MacOS" "$stage_app/Contents/Resources"
 cp "$build_dir/DouTube" "$stage_app/Contents/MacOS/DouTube"
 cp "$project_dir/Resources/Info.plist" "$stage_app/Contents/Info.plist"
 
-# Stamp unique build metadata to distinguish builds within the same marketing version.
+# Stamp deterministic 6-char Base36 BuildStamp (matching DouTube-win algorithm).
 short_version="$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$stage_app/Contents/Info.plist")"
 base_build="$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$stage_app/Contents/Info.plist")"
-build_seq="${DOUTUBE_BUILD_NUMBER:-${GITHUB_RUN_NUMBER:-$(date +%y%m%d%H%M)}}"
-git_sha="$(git -C "$project_dir" rev-parse --short=7 HEAD 2>/dev/null || echo local)"
-full_build="${base_build}.${build_seq}"
+commit_count="$(git -C "$project_dir" rev-list --count HEAD 2>/dev/null || echo 0)"
+build_stamp="$(python3 - "$project_dir" <<'PY'
+import hashlib, subprocess, sys
+repo = sys.argv[1]
+def run(args):
+    p = subprocess.run(["git", "-C", repo] + args, capture_output=True, text=True)
+    return p.stdout if p.returncode == 0 else None
+count = run(["rev-list", "--count", "HEAD"])
+head = run(["rev-parse", "HEAD"])
+if not count or not head:
+    print("")
+    sys.exit(0)
+status = (run(["status", "--porcelain", "--untracked-files=no"]) or "").rstrip("\n")
+diff = (run(["diff", "HEAD"]) or "").rstrip("\n") if status else ""
+payload = f"{count.strip()}|{head.strip()}|{status}|{diff}"
+sha = hashlib.sha256(payload.encode("utf-8")).digest()
+val = int.from_bytes(sha[:8], "little") % (36 ** 6)
+alphabet = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+chars = []
+for _ in range(6):
+    chars.append(alphabet[val % 36])
+    val //= 36
+print("".join(reversed(chars)))
+PY
+)"
+full_build="${base_build}.${commit_count}"
 /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $full_build" "$stage_app/Contents/Info.plist"
-/usr/libexec/PlistBuddy -c "Add :DouTubeBuildCommit string $git_sha" "$stage_app/Contents/Info.plist" 2>/dev/null || \
-    /usr/libexec/PlistBuddy -c "Set :DouTubeBuildCommit $git_sha" "$stage_app/Contents/Info.plist"
+if [[ -n "$build_stamp" ]]; then
+    /usr/libexec/PlistBuddy -c "Add :DouTubeBuildStamp string $build_stamp" "$stage_app/Contents/Info.plist" 2>/dev/null || \
+        /usr/libexec/PlistBuddy -c "Set :DouTubeBuildStamp $build_stamp" "$stage_app/Contents/Info.plist"
+fi
 
 cp -R "$project_dir/Sources/Frame/Web" "$stage_app/Contents/Resources/Web"
 cp -R "$project_dir/Sources/Frame/Brand" "$stage_app/Contents/Resources/Brand"
@@ -59,4 +84,4 @@ done
 mv "$stage_app" "$app_dir"
 /usr/bin/ditto -c -k --sequesterRsrc --keepParent "$app_dir" "$output_dir/DouTube.zip"
 (cd "$output_dir" && shasum -a 256 DouTube.zip > SHA256SUMS)
-printf '\nVersion: %s (build %s · %s)\nApp: %s\nArchive: %s\n' "$short_version" "$full_build" "$git_sha" "$app_dir" "$output_dir/DouTube.zip"
+printf '\nVersion: %s (%s) [CFBundleVersion %s]\nApp: %s\nArchive: %s\n' "$short_version" "${build_stamp:-local}" "$full_build" "$app_dir" "$output_dir/DouTube.zip"

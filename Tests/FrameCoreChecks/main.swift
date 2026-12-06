@@ -89,4 +89,27 @@ for authURL in [WebsitePolicy.switchAccountURL, WebsitePolicy.signInURL] {
     expect(WebsitePolicy.isAuthentication(authURL) && !WebsitePolicy.canCustomize(authURL), "account flow remains untouched auth page")
     expect(WebsitePolicy.restorableURL(authURL) == nil, "account flow never persisted as last page")
 }
+// Hard subtitle tracker checks
+expect(HardSubtitleTracker.normalizeSubtitleCandidate("4K 12:34") == nil && HardSubtitleTracker.normalizeSubtitleCandidate("你好") == nil, "reject short logo/timestamp noise")
+expect(HardSubtitleTracker.normalizeSubtitleCandidate("欢迎来到频道") != nil && HardSubtitleTracker.normalizeSubtitleCandidate("Welcome back everyone") != nil, "accept CJK and English subtitle candidates")
+var hsTracker = HardSubtitleTracker()
+expect(!hsTracker.recordSample(videoID: "vid1", rawOCRText: "大家好欢迎来到我的频道"), "single frame does not confirm hard subtitle")
+expect(!hsTracker.recordSample(videoID: "vid1", rawOCRText: "大家好欢迎来到我的频道"), "static watermark repeated across frames does not confirm")
+expect(hsTracker.recordSample(videoID: "vid1", rawOCRText: "今天我们来评测一款新设备"), "changing subtitle across frames confirms hard subtitle")
+expect(!hsTracker.recordSample(videoID: "vid1", rawOCRText: "接下来看屏幕表现"), "already confirmed video does not trigger twice")
+// SponsorBlock codec checks
+expect(SponsorBlockCodec.hashPrefix(for: id).count == 4, "SponsorBlock 4-char SHA-256 prefix")
+let sbPayload = Data("""
+[{"videoID":"\(id)","segments":[{"UUID":"seg-1","category":"sponsor","segment":[30.0,60.0]},{"UUID":"seg-short","category":"intro","segment":[1.0,1.2]}]}]
+""".utf8)
+let sbSegments = SponsorBlockCodec.parseResponse(sbPayload, videoID: id)
+expect(sbSegments.count == 1 && sbSegments[0].uuid == "seg-1" && sbSegments[0].label == "赞助商广告", "parse SponsorBlock segments and filter short ones")
+expect(SponsorBlockCodec.findSegmentToSkip(in: sbSegments, at: 35.0, skipped: [])?.uuid == "seg-1", "find active SponsorBlock segment")
+expect(SponsorBlockCodec.findSegmentToSkip(in: sbSegments, at: 35.0, skipped: ["seg-1"]) == nil, "do not re-skip already skipped segment")
+expect(oldPreferences.sponsorBlock && oldPreferences.autoDisableCcOnHardSub && oldPreferences.hardSubLanguage == "auto", "new playback enhancement defaults enabled for old settings")
+expect(HardSubtitleTracker.normalizeSubtitleCandidate("Welcome back everyone", language: "zh") == nil, "zh mode ignores English-only text")
+expect(HardSubtitleTracker.normalizeSubtitleCandidate("欢迎来到频道", language: "en") == nil, "en mode ignores Chinese-only text")
+expect(HardSubtitleTracker.normalizeSubtitleCandidate("Добро пожаловать", language: "all") != nil, "all mode accepts non-Latin scripts like Cyrillic")
+var invalidLang = oldPreferences; invalidLang.hardSubLanguage = "invalid"; invalidLang.validate()
+expect(invalidLang.hardSubLanguage == "auto", "recover invalid hard subtitle language")
 print("PASS: \(count) checks — unified website navigation, login/script boundaries, public URL restore, links and settings")

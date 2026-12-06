@@ -15,6 +15,7 @@ xcrun swiftc -swift-version 5 -module-cache-path "$build_dir/ModuleCache" -g \
 xcrun swiftc -swift-version 5 -module-cache-path "$build_dir/ModuleCache" -g -parse-as-library \
     -I "$build_dir" -L "$build_dir" -lFrameCore \
     "$project_dir/Sources/Frame/AppModel.swift" "$project_dir/Sources/Frame/WebsiteController.swift" \
+    "$project_dir/Sources/Frame/PlaybackEnhancements.swift" \
     "$project_dir/Tests/AppModelChecks/main.swift" -o "$build_dir/AppModelChecks"
 "$build_dir/AppModelChecks"
 
