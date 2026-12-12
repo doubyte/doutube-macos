@@ -215,5 +215,15 @@ sbWatch.events.get('keydown')({ key: 'Backspace', target: { tagName: 'BODY' }, p
 check(mockVideo.currentTime === 30, 'Backspace undoes last SponsorBlock skip');
 check(sbWatch.window.__frameShell.onHardSubDetected('M7lc1UVf-VE') === true && ccPressed === 'false' && ccClicks === 1, 'hard subtitle detection disables active CC once');
 check(sbWatch.window.__frameShell.onHardSubDetected('M7lc1UVf-VE') === false && ccClicks === 1, 'hard subtitle detection does not re-trigger for same video');
+// Next video auto-restores CC after auto-disable
+sbWatch.location.href = 'https://www.youtube.com/watch?v=JhDRDa6193A';
+sbWatch.document.tick();
+check(ccPressed === 'true' && ccClicks === 2, 'next video auto-restores CC after previous hard-subtitle auto-disable');
+// Manual C shortcut cancels pending auto-restore
+check(sbWatch.window.__frameShell.onHardSubDetected('JhDRDa6193A') === true && ccPressed === 'false', 'second video can auto-disable CC again');
+sbWatch.events.get('keydown')({ key: 'c', isTrusted: true, target: { tagName: 'BODY' }, preventDefault(){} });
+sbWatch.location.href = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ';
+sbWatch.document.tick();
+check(ccPressed === 'false', 'manual C toggle cancels next-video CC auto-restore');
 
 console.log('PASS: '+checks+' checks — authentication guards, layout fallback, SPA navigation, quality selection, focus controls and miniplayer lifecycle');

@@ -47,10 +47,10 @@ struct ContentView: View {
                     }
                 }
                 .background(palette.canvas)
-                .clipShape(RoundedRectangle(cornerRadius: website.isAuthentication ? 0 : 14))
-                .padding(.horizontal, website.isAuthentication ? 0 : 26)
-                .padding(.top, website.isVideo && !website.focusMode ? 18 : 0)
-                .padding(.bottom, website.isAuthentication ? 0 : 20)
+                .clipShape(RoundedRectangle(cornerRadius: (website.isAuthentication || website.inNativeFullscreen) ? 0 : 14))
+                .padding(.horizontal, (website.isAuthentication || website.inNativeFullscreen) ? 0 : 26)
+                .padding(.top, (website.isVideo && !website.focusMode && !website.inNativeFullscreen) ? 18 : 0)
+                .padding(.bottom, (website.isAuthentication || website.inNativeFullscreen) ? 0 : 20)
             }.background(palette.canvas)
         }
         .navigationTitle("")

@@ -15,7 +15,22 @@
     let renderGeneration = 0;
     const sbState = { videoId: '', segments: [], skipped: new Set(), lastSkipped: null, toastTimer: null, boundVideo: null };
     const sbColors = { sponsor: '#00d400', selfpromo: '#ffff00', intro: '#00ffff', outro: '#0202ed', interaction: '#cc00ff' };
-    const hardSubState = { videoId: '', samples: 0, disabled: false, userOverridden: false, lastSampleTime: -10, toastTimer: null, canvas: null };
+    const autoDisabledCcKey = 'frame:autoDisabledCc';
+    let autoDisabledCcFallback = false;
+    function getAutoDisabledCc() {
+        try { return typeof localStorage !== 'undefined' ? localStorage.getItem(autoDisabledCcKey) === '1' : autoDisabledCcFallback; }
+        catch (_) { return autoDisabledCcFallback; }
+    }
+    function setAutoDisabledCc(value) {
+        autoDisabledCcFallback = !!value;
+        try {
+            if (typeof localStorage !== 'undefined') {
+                if (value) localStorage.setItem(autoDisabledCcKey, '1');
+                else localStorage.removeItem(autoDisabledCcKey);
+            }
+        } catch (_) {}
+    }
+    const hardSubState = { videoId: '', samples: 0, disabled: false, userOverridden: false, lastSampleTime: -10, toastTimer: null, restoreTimer: null, canvas: null };
     const colors = window.matchMedia('(prefers-color-scheme: dark)');
     const styleId = 'frame-presentation';
     const css = __FRAME_STYLES__;
@@ -272,6 +287,7 @@
         checkSponsorSkip();
     }
     function resetHardSubState(id = '') {
+        if (hardSubState.restoreTimer) { clearTimeout(hardSubState.restoreTimer); hardSubState.restoreTimer = null; }
         hardSubState.videoId = id;
         hardSubState.samples = 0;
         hardSubState.disabled = false;
@@ -279,16 +295,36 @@
         hardSubState.lastSampleTime = -10;
         hideToast('.frame-hardsub-toast', 'toastTimer', hardSubState);
     }
-    function isCaptionsOn() {
+    function getCaptionsButton() {
         const btn = document.querySelector('#movie_player .ytp-subtitles-button');
+        if (!btn || btn.disabled) return null;
+        const style = typeof getComputedStyle === 'function' ? getComputedStyle(btn) : null;
+        if (style && (style.display === 'none' || style.visibility === 'hidden')) return null;
+        return btn;
+    }
+    function isCaptionsOn() {
+        const btn = getCaptionsButton();
         return btn?.getAttribute?.('aria-pressed') === 'true';
     }
     function setCaptionsEnabled(enabled) {
-        const btn = document.querySelector('#movie_player .ytp-subtitles-button');
+        const btn = getCaptionsButton();
         if (!btn) return false;
         const currentlyOn = btn.getAttribute?.('aria-pressed') === 'true';
         if (currentlyOn !== !!enabled) btn.click?.();
-        return true;
+        return btn.getAttribute?.('aria-pressed') === (enabled ? 'true' : 'false');
+    }
+    function scheduleAutoRestoreCc(id, attempt = 0) {
+        if (hardSubState.restoreTimer) { clearTimeout(hardSubState.restoreTimer); hardSubState.restoreTimer = null; }
+        if (!preferences.autoDisableCcOnHardSub || !getAutoDisabledCc()) return;
+        if (!id || videoId() !== id || hardSubState.userOverridden || hardSubState.disabled) return;
+        const btn = getCaptionsButton();
+        if (btn) {
+            if (btn.getAttribute?.('aria-pressed') === 'true') { setAutoDisabledCc(false); return; }
+            if (setCaptionsEnabled(true)) { setAutoDisabledCc(false); return; }
+        }
+        if (attempt < 10) {
+            hardSubState.restoreTimer = setTimeout(() => scheduleAutoRestoreCc(id, attempt + 1), 500);
+        }
     }
     function showHardSubToast() {
         hideToast('.frame-hardsub-toast', 'toastTimer', hardSubState);
@@ -304,6 +340,7 @@
         btn.addEventListener?.('click', e => {
             e?.stopPropagation?.();
             hardSubState.userOverridden = true;
+            setAutoDisabledCc(false);
             setCaptionsEnabled(true);
             hideToast('.frame-hardsub-toast', 'toastTimer', hardSubState);
         });
@@ -376,6 +413,7 @@
         if (hardSubState.userOverridden || hardSubState.disabled) return false;
         hardSubState.disabled = true;
         if (isCaptionsOn() && setCaptionsEnabled(false)) {
+            setAutoDisabledCc(true);
             showHardSubToast();
             return true;
         }
@@ -395,7 +433,12 @@
         if (!session || session.id !== id) {
             session = { id, attempts: 0, qualityDone: preferences.quality === 'auto', theaterDone: !preferences.theater, focusApplied: false, lastClick: 0 };
             if (sbState.videoId !== id) resetSponsorState(id);
-            if (hardSubState.videoId !== id) resetHardSubState(id);
+            if (hardSubState.videoId !== id) {
+                resetHardSubState(id);
+                if (preferences.autoDisableCcOnHardSub && getAutoDisabledCc()) {
+                    scheduleAutoRestoreCc(id);
+                }
+            }
             domDirty = true;
         }
         bindSponsorVideoEvents();
@@ -445,7 +488,7 @@
             sponsorBlock: value.sponsorBlock !== false, autoDisableCcOnHardSub: value.autoDisableCcOnHardSub !== false };
         if (!preferences.sponsorBlock) { clearSponsorBar(); hideToast('.frame-sb-toast', 'toastTimer', sbState); }
         else if (sbState.segments.length) { renderSponsorBar(); }
-        if (!preferences.autoDisableCcOnHardSub) { hideToast('.frame-hardsub-toast', 'toastTimer', hardSubState); }
+        if (!preferences.autoDisableCcOnHardSub) { setAutoDisabledCc(false); hideToast('.frame-hardsub-toast', 'toastTimer', hardSubState); }
         if (changedPlayback && session) session = { ...session, attempts: 0, qualityDone: preferences.quality === 'auto', theaterDone: !preferences.theater, lastClick: 0 };
         domDirty = true;
         install(); tick(); report();
@@ -468,15 +511,50 @@
         setTimeout(() => { navigationPending = undefined; }, 15000);
         return true;
     }
+    function refreshVideoSurface() {
+        const video = document.querySelector('#movie_player video.html5-main-video');
+        if (video?.style) {
+            video.style.transform = 'translateZ(0)';
+            requestAnimationFrame(() => {
+                video.style.transform = '';
+                if (typeof window.dispatchEvent === 'function' && typeof Event === 'function') {
+                    window.dispatchEvent(new Event('resize'));
+                }
+            });
+        }
+    }
+    function syncFullscreenClass() {
+        const fs = !!(document.fullscreenElement || document.webkitFullscreenElement);
+        document.documentElement?.classList?.toggle('frame-native-fullscreen', fs);
+        if (!fs) refreshVideoSurface();
+        if (typeof window.dispatchEvent === 'function' && typeof Event === 'function') {
+            window.dispatchEvent(new Event('resize'));
+            setTimeout(() => window.dispatchEvent(new Event('resize')), 120);
+        }
+        report();
+    }
     document.addEventListener('yt-navigate-start', () => { ready = false; domDirty = true; report(); });
     document.addEventListener('yt-navigate-finish', () => { navigationPending = undefined; domDirty = true; dismissMiniPlayer(); tick(); settlePresentation(); });
-    document.addEventListener('fullscreenchange', report);
+    document.addEventListener('fullscreenchange', syncFullscreenClass);
+    document.addEventListener('webkitfullscreenchange', syncFullscreenClass);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) { domDirty = true; tick(); } });
+    document.addEventListener('click', event => {
+        if (!event?.isTrusted) return;
+        const btn = event.target?.closest?.('#movie_player .ytp-subtitles-button');
+        if (!btn) return;
+        setAutoDisabledCc(false);
+        if (hardSubState.disabled) hardSubState.userOverridden = true;
+    }, true);
     document.addEventListener('keydown', event => {
+        const tag = event.target?.tagName;
+        const typing = tag === 'INPUT' || tag === 'TEXTAREA' || !!event.target?.isContentEditable;
+        if (event.isTrusted && !typing && !event.ctrlKey && !event.altKey && !event.metaKey && event.key?.toLowerCase?.() === 'c' && videoId()) {
+            setAutoDisabledCc(false);
+            if (hardSubState.disabled) hardSubState.userOverridden = true;
+        }
         if (event.key === 'Escape' && focusMode && !document.fullscreenElement) { setFocusMode(false); event.preventDefault(); }
         else if (event.key === 'Backspace' && sbState.lastSkipped) {
-            const tag = event.target?.tagName;
-            if (tag !== 'INPUT' && tag !== 'TEXTAREA' && !event.target?.isContentEditable) {
+            if (!typing) {
                 if (undoLastSponsorSkip()) event.preventDefault();
             }
         }
@@ -495,7 +573,7 @@
     });
     if (document.documentElement) observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
     document.addEventListener('DOMContentLoaded', () => { domDirty = true; install(); dismissMiniPlayer(); tick(); report(); }, { once: true });
-    window.__frameShell = Object.freeze({ setPreferences, navigate, setFocusMode, toggleStatistics, setSponsorSegments, sampleHardSubtitleFrame, onHardSubDetected, whenReady, chooseQuality, getState: () => ({ ...lastState }) });
+    window.__frameShell = Object.freeze({ setPreferences, navigate, setFocusMode, toggleStatistics, setSponsorSegments, sampleHardSubtitleFrame, onHardSubDetected, refreshVideoSurface, whenReady, chooseQuality, getState: () => ({ ...lastState }) });
     dismissMiniPlayer();
     install(); settlePresentation(); setInterval(tick, 1000);
 })();

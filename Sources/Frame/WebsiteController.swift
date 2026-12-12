@@ -15,6 +15,7 @@ final class WebsiteController: NSObject, ObservableObject, WKUIDelegate {
     @Published private(set) var canGoForward = false
     @Published private(set) var isVideo = false
     @Published private(set) var focusMode = false
+    @Published private(set) var inNativeFullscreen = false
     @Published private(set) var statisticsVisible = false
     @Published private(set) var status = "正在连接 YouTube…"
     @Published private(set) var layoutDegraded = false
@@ -60,8 +61,10 @@ final class WebsiteController: NSObject, ObservableObject, WKUIDelegate {
             .flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
         shellScript = rawScript.isEmpty || styles.isEmpty ? "" : rawScript.replacingOccurrences(of: "__FRAME_STYLES__", with: Self.jsonString(styles))
         let config = WKWebViewConfiguration()
-        // Production keeps every WKWebViewConfiguration default, as in the successful baseline.
+        // Production keeps every WKWebViewConfiguration default except HTML5 element fullscreen
+        // (which Safari enables by default so YouTube's fullscreen button works).
         // Only smoke tests use a separate store; no authentication data is copied between stores.
+        config.preferences.isElementFullscreenEnabled = true
         if testReport != nil, let storeID = UUID(uuidString: "DFB339C2-EE98-4FA8-B7F6-2E127A8C92F3") {
             config.websiteDataStore = WKWebsiteDataStore(forIdentifier: storeID)
         }
@@ -75,7 +78,25 @@ final class WebsiteController: NSObject, ObservableObject, WKUIDelegate {
             webView.observe(\.title, options: [.new]) { [weak self] _, _ in Task { @MainActor in self?.update() } },
             webView.observe(\.isLoading, options: [.new]) { [weak self] _, _ in Task { @MainActor in self?.update() } },
             webView.observe(\.canGoBack, options: [.new]) { [weak self] _, _ in Task { @MainActor in self?.update() } },
-            webView.observe(\.canGoForward, options: [.new]) { [weak self] _, _ in Task { @MainActor in self?.update() } }
+            webView.observe(\.canGoForward, options: [.new]) { [weak self] _, _ in Task { @MainActor in self?.update() } },
+            webView.observe(\.fullscreenState, options: [.old, .new]) { [weak self] _, change in
+                Task { @MainActor in
+                    guard let self else { return }
+                    let state = change.newValue ?? self.webView.fullscreenState
+                    self.inNativeFullscreen = (state == .enteringFullscreen || state == .inFullscreen)
+                    if state == .notInFullscreen && change.oldValue != .notInFullscreen {
+                        // Force WebKit/AppKit compositor to reattach the hardware video layer after exiting fullscreen.
+                        if let container = self.webView.superview {
+                            self.webView.frame = container.bounds
+                        }
+                        self.webView.isHidden = false
+                        self.webView.needsLayout = true
+                        self.webView.needsDisplay = true
+                        self.webView.layoutSubtreeIfNeeded()
+                        _ = try? await self.webView.evaluateJavaScript(Self.onYouTube("window.__frameShell?.refreshVideoSurface?.();"))
+                    }
+                }
+            }
         ]
         if testReport != nil {
             report = ["version": "0.5", "profile": "isolated-test", "persistent": config.websiteDataStore.isPersistent,
@@ -538,13 +559,47 @@ private struct PopupContent: View {
         }
     }
 }
+final class WebsiteContainerView: NSView {
+    let webView: WKWebView
+    init(webView: WKWebView) {
+        self.webView = webView
+        super.init(frame: .zero)
+        attachWebViewIfNeeded()
+    }
+    required init?(coder: NSCoder) { fatalError("init(coder:) not supported") }
+    func attachWebViewIfNeeded() {
+        // Only resize/attach webView when it is not currently reparented into WKFullScreenWindowController.
+        guard webView.fullscreenState == .notInFullscreen else { return }
+        if webView.superview !== self {
+            webView.removeFromSuperview()
+            webView.translatesAutoresizingMaskIntoConstraints = true
+            webView.autoresizingMask = [.width, .height]
+            webView.frame = bounds
+            addSubview(webView)
+        } else if webView.frame != bounds {
+            webView.frame = bounds
+        }
+    }
+    override func layout() {
+        super.layout()
+        if webView.superview === self && webView.fullscreenState == .notInFullscreen {
+            webView.frame = bounds
+        }
+    }
+}
 struct WebsiteView: NSViewRepresentable {
     let webView: WKWebView
     var visible = true
-    func makeNSView(context: Context) -> WKWebView { webView.isHidden = !visible; return webView }
-    func updateNSView(_ view: WKWebView, context: Context) {
-        // Hide the native surface too: SwiftUI opacity alone can leave a stale
-        // accelerated WebKit frame visible while its replacement is loading.
-        view.isHidden = !visible
+    func makeNSView(context: Context) -> WebsiteContainerView {
+        let container = WebsiteContainerView(webView: webView)
+        webView.isHidden = !visible
+        return container
+    }
+    func updateNSView(_ container: WebsiteContainerView, context: Context) {
+        // Keep SwiftUI from mutating webView.frame while WKWebView is in native element fullscreen.
+        container.attachWebViewIfNeeded()
+        if webView.fullscreenState == .notInFullscreen {
+            webView.isHidden = !visible
+        }
     }
 }
